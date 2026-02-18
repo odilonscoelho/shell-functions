@@ -1,0 +1,622 @@
+#!/bin/dash
+
+########################################################################
+## MENU DE FUNÇÕES
+########################################################################
+menu_funções() {
+    sed -En '/\(\) \{/p' /mnt/SSDBKP/projetos/shell/posix/functions | sed -E 's/\(\) \{.*//g; s/^ +//g'
+}
+########################################################################
+############# COLORS AND FORMT
+########################################################################
+set_colors_help() {
+    set_colors
+    printf '%b\n' "
+ Setar variáveis de cores
+ As variáveis devem ser usadas com echo -e ou printf '%b'
+ Exemplo:
+ $foreground$green2$bold\$ set_colors$reset
+ Vai exportar as variaveis
+ $foreground$green2$bold\$ echo -e \$foreground\$green\$bold\$background\$black\"texto\"\$reset$reset
+ imprimirá : $foreground$green$bold$background$black"texto"$reset
+ $foreground$green2$bold\$ unset_colors$reset
+ Para limpar as variáveis"
+    unset_colors
+}
+set_colors() {
+    escape='\033['
+    export escape='\033['
+
+    export black=0m
+    export red=1m
+    export green=2m
+    export yellow=3m
+    export blue=4m
+    export magenta=5m
+    export cyan=6m
+    export white=7m
+    export black2=8m
+    export red2=9m
+    export green2=10m
+    export yellow2=11m
+    export blue2=12m
+    export magenta2=13m
+    export cyan2=14m
+    export white2=15m
+
+    export foreground="$escape""38;5;"
+    export background="$escape""48;5;"
+
+    export reset="$escape"m
+    export bold="$escape"1m
+    export faint="$escape"2m
+    export italic="$escape"3m
+    export underline="$escape"4m
+    export blink="$escape"5m
+    export reverse="$escape"7m
+}
+# Limpar as cores exportadas
+unset_colors() {
+    unset escape black red green yellow blue magenta cyan white black2 red2 green2 yellow2 blue2 magenta2 cyan2 white2 foreground background reset bold faint italic underline blink reverse
+}
+# position_cursor line_number column_number
+position_cursor_help() {
+    set_colors
+    printf '%b\n' "$foreground$green$bold\nUsage:\n\nposition_cursor$reset$foreground$blue LINE-Nº COLUMN-Nº $reset
+    $foreground$green$bold\ncommand$reset |$foreground$green$bold position_cursor$reset$foreground$blue LINE-Nº COLUMN-Nº"
+    echo
+    unset_colors
+}
+position_cursor() {
+
+    [ -z $1 ] && {
+        help_position_cursor
+        return 0
+    } || {
+        LINE_N=$1
+        COLUMN_N=$2
+    }
+
+    [ -p /dev/stdin ] && entry="$(cat -)" || {
+        shift 2
+        entry="$@"
+    }
+
+    test -z "$entry" && {
+        printf '%b' ''$escape''$LINE_N';'$COLUMN_N'H'
+        return 0
+    }
+
+    while read line; do
+        printf '%b\n' ''$escape''$LINE_N';'$COLUMN_N'H'$line''
+        LINE_N=$((LINE_N + 1))
+    done <<EOF
+$entry
+EOF
+}
+
+clear_cursor_pos_to_end() { printf '%b' ''$escape'K'; }
+
+clear_cursor_pos_to_start() { printf '%b' ''$escape'1K'; }
+
+clear_current_line() { printf '%b' ''$escape'2K'; }
+
+clear_screen() { printf '%b' ''$escape'2J'$escape'H'; }
+
+show_cursor() { printf '%b' ''$escape'?25h'; }
+
+hides_cursor() { printf '%b' ''$escape'?25l'; }
+
+# █
+colorp() {
+    set_colors
+    for color in $black $red $green $yellow $blue $magenta $cyan $white
+    do
+        printf '%5b' "$background$color      $reset"
+        printf '%5b' "$background$color      $reset"
+        printf '%5b' "$background$color      $reset"
+    done
+    printf '%s\n' ""
+    for color in $black2 $red2 $green2 $yellow2 $blue2 $magenta2 $cyan2 $white2
+    do
+        printf '%5b' "$background$color      $reset"
+        printf '%5b' "$background$color      $reset"
+        printf '%5b' "$background$color      $reset"
+    done
+    printf '%s\n' ""
+    unset_colors
+}
+
+#########################################         #########################################
+######################################### GENERAL #########################################
+#Reoad zshrc
+reload() {
+    source ~/.zshrc
+}
+# source -OK
+import() { . "${0%/*}"/$@; }
+#
+class_of_window() {
+    Class="$(qdbus6 org.kde.KWin /KWin queryWindowInfo | grep 'resourceClass: ')"
+    echo "${Class#*: }"
+}
+#
+get_dimensions_tty() {
+    case $@ in
+    "Clear" | "clear")
+        unset LINES_HEIGHT COLUMNS_WIDTH
+        return 0
+        ;;
+    esac
+
+    DIMENSIONS="$(</dev/tty stty size)"
+    LINES_HEIGHT="${DIMENSIONS%% *}"
+    COLUMNS_WIDTH="${DIMENSIONS##* }"
+    export LINES_HEIGHT COLUMNS_WIDTH
+}
+bar_progress() {
+    # Requer bc baixado separadamente
+    # Informe o total ele será usado para calcular a taxa de atualização
+    test -z "$1" && {
+        printf '%s\n' "Informe o total"
+        return 1
+    }
+    get_dimensions_tty
+    total=$1
+    limit=$((COLUMNS_WIDTH - 1))
+    bar_width=$(( limit - 2 ))
+    control_column=2
+    if test $(( total / bar_width )) -eq 0
+    then
+        inteiro=$(( total / bar_width ))
+        decimal="$(echo 'scale=5;'$total'/'$bar_width'' |bc)"
+        pause="$inteiro$decimal"
+    else
+        pause="$(echo 'scale=5;'$total'/'$bar_width'' |bc)"
+    fi
+    clear_screen
+    position_cursor 2 2
+    while test $control_column -le $limit; do
+        test $control_column -eq $limit && { printf '%s\n' "█"; } || { printf '%s' "█"; }
+        sleep $pause
+        control_column=$((control_column + 1))
+    done
+}
+
+#########################################        #########################################
+######################################### FFMPEG #########################################
+
+# CORTAR TRECHOS VÍDEOS LOCAIS
+cut_local_vids_help () {
+    set_colors
+
+    printf "%b" "\n$foreground$magenta$bold" "CORTA TRECHOS DE VÍDEOS/MÚSICAS DE ARQUIVOS LOCAIS" "$reset\n\n" \
+    \
+    "$foreground$magenta$bold" "REQUSITOS : " "$foreground$green$bold" "FFMPEG" "$reset\n\n" \
+    \
+    "$foreground$magenta$bold" "USO : " "$foreground$green$bold" "cut_local_vids " "$foreground$blue$bold" "[URL] [INICIO] [FIM] [INICIO] [FIM]" "$reset\n\n" \
+    \
+    "$foreground$magenta$bold" "OBSERVAÇÕES :" "$reset\n\n" \
+
+    unset_colors
+}
+cut_local_vids() {
+
+    # TRAP PARA LIMPAR ARQUIVOS TEMP E VARIÁVEIS
+    trap 'rm /tmp/cut_local_vids_temp; unset url controle inicio fim' EXIT
+
+    # CONTROLE QUE COMPÕE O NOME DOS ARQUIVOS DE CORTE
+    controle=1
+
+    # VARRE OS PARÂMETROS E CLASSIFICA
+    for arg in "$@"
+    do
+        case $arg in
+            # SE A STRING FOR fim O CORTE SERÁ ATÉ O FIM DO ARQUIVO, NESSE CASO SE OMITIDO INÍCIO, SERÁ
+            # CONSIDERADO 00:00:00
+            "fim" )
+                if test -z $inicio; then; inicio="00:00:00"; fi
+                printf '%s\n' " '$url' -ss $inicio -c copy \"$title.$controle.mp4\"" >> /tmp/cut_local_vids_temp
+                unset inicio fim
+                controle=$(( controle + 1 )) ;;
+
+            # SE O PARAMETRO FOR NO FORMATO 0000, SERÁ FORMATADO NO PADÃO DO COMANDO
+            # INÍCIO SERÁ SEMPRE O PRIMEIRO PARÂMETRO DA DUPLA, FIM O SEGUNDO, A MENOS QUE USE fim
+            [[:digit:]][[:digit:]][[:digit:]][[:digit:]] )
+
+                if test -z $inicio
+                then
+                    inicio="00:""${arg%??}"":""${arg#??}"
+                else
+                    fim="00:""${arg%??}"":""${arg#??}"
+                    printf '%s\n' " '$url' -ss $inicio -to $fim -c copy \"$title.$controle.mp4\"" >> /tmp/cut_local_vids_temp
+                    unset inicio fim
+                    controle=$(( controle + 1 ))
+                fi ;;
+            # VERIFICA SE A STRING É UM NOME DE ARQUIVO EXISTENTE E SALVA O TÍTULO A PARTIR DO NOME DO ARQUIVO
+            # NECESSÁRIO SER O PRIMEIRO PARÂMETRO DA CHAMADA DA FUNÇÃO
+            [[:alpha:]]* )
+                if test -e "$arg"; then; url="$arg"; fi
+                title="${url##*/}" ;;
+        esac
+    done
+    # VALIDA SE URL NÃO É NULA, SE FOR TENTA USAR DO ARQUIVO EM EXECUÇÃO NO SOCK PADRÃO, CASO NÃO CONSIGA, ENCERRA A EXECUÇÃO.
+    if test -z $url; then; url="$(p filename)"; title="${url##*/}" ; fi
+    if test -z $url; then; set_colors ; printf "%b\n" "$foreground$red$bold" "\nURL NULA, ABORTANDO...\n" ; unset_colors ; return 1 ; fi
+    # VARRE O ARQUIVO TEMP DE BAIXO PARA CIMA PARA CORTAR OS TRECHOS
+    sed '1!G;h;$!d' /tmp/cut_local_vids_temp | \
+    while read line
+    do
+        ${SHELL} -c "ffmpeg -i "$line""
+    done < /tmp/cut_local_vids_temp
+}
+
+# UNIR VARIOS VIDEOS EM 1 ARQUIVO DE VIDEO
+merge_local_vids() {
+
+    title_final="$(kdialog --getsavefilename --title "SALVAR O ARQUIVO FINAL :")"
+
+    input="$(kdialog --getopenfilename --multiple --separate-output --title "SELECIONE OS ARQUIVOS PARA MESCLAR :")"
+
+    test $? -ne 0 && { return 1 ; }
+
+    while read line
+    do
+        mv "$line" "${line//\'/}"
+        echo file \'${line//\'/}\' >> selection.txt
+    done << EOF
+$input
+EOF
+
+    ffmpeg -f concat -safe 0 -i selection.txt -c copy "$title_final.mp4"
+
+    rm selection.txt
+}
+
+# IMCOMPLETA, PRECISO DE UM METODO COMPLEX AUTOMATIZADO
+merge_local_vids_complex() {
+
+    title_final="$(kdialog --getsavefilename --title "SALVAR O ARQUIVO FINAL :")"
+
+    input="$(kdialog --getopenfilename --multiple --separate-output --title "SELECIONE OS ARQUIVOS PARA MESCLAR :")"
+
+    test $? -ne 0 && { return 1 ; }
+
+    while read line
+    do
+        mv "$line" "${line//\'/}"
+        echo file \'${line//\'/}\' >> selection.txt
+    done << EOF
+$input
+EOF
+    qt_files=$(wc -l < selection.txt)
+
+#     ffmpeg -i selection.txt -shortest \
+#     -filter_complex "[0:v][0:a][1:v][1:a][2:v][2:a][3:v][3:a][4:v][4:a][5:v][5:a][6:v][6:a][7:v][7:a][8:v][8:a]concat=n=$qt_files:v=1:a=1[v][a]" \
+#     -map "[v]" -map "[a]" "$title_final.mp4"
+    ffmpeg -i selection.txt -shortest \
+    -filter_complex "anullsrc=r=48000:cl=stereo,atrim=0:10,asetpts=PTS-STARTPTS[a]concat=n=$qt_files:v=1:a=1[v][a]" \
+    -map "[v]" -map "[a]" "$title_final.mp4"
+
+    rm selection.txt
+
+}
+
+#########################################        #########################################
+######################################### YT-DLP #########################################
+
+##
+# BAIXAR VARIOS TRECHOS DE VIDEO ONLINE E MESCLÁ-LOS
+down_cut_url_help() {
+    set_colors
+
+    printf "%b" "\n$foreground$magenta$bold" "BAIXAR TRECHOS DE VÍDEO/MÚSICA ONLINE E MESCLAR EM 1 ARQUIVO DE SAÍDA" "$reset\n\n" \
+    \
+    "$foreground$magenta$bold" "REQUSITOS : " "$foreground$green$bold" "FFMPEG E YT-DLP" "$reset\n\n" \
+    \
+    "$foreground$magenta$bold" "USO : " "$foreground$green$bold" "down_cut_url " "$foreground$blue$bold" "[URL] [TÍTULO] [INICIO] [FIM] [INICIO] [FIM]" "$reset\n\n" \
+    \
+    "SE A " "$foreground$blue$bold" "URL " "$reset" "NÃO FOR INFORMADA, ABORTARÁ A EXECUÇÃO.\n\n" \
+    \
+    "SE O " "$foreground$blue$bold" "TÍTULO" "$reset" " NÃO FOR INFORMADO, TENTARÁ USAR O YT-DLP PARA RESOLVÊ-LO.\n\n" \
+    \
+    "OS PARÂMETROS PARA " "$foreground$blue$bold" "INICIO" "$reset" " / " "$foreground$blue$bold" "FIM" "$reset" " SÃO INFORMADOS NO FORMATO 0000, SEM PONTUÇÃO, CASO O VÍDEO FOR MAIOR QUE 1 HORA PRECISA AJUSTAR O CÓDIGO DA FUNÇÃO, ATUALMENTE TRABALHA COM VÍDEOS ATÉ 60 MINUTOS.\n\n" \
+    \
+    "PARA DEFINIR O PARÂMETRO " "$foreground$blue$bold" "FIM" "$reset" " COMO FINAL DO VÍDEO SEM PRECISAR INFORMAR OS MINUTOS E SEGUNDOS, PODE SE USAR A STRING " "$foreground$blue$bold" "fim" "$reset" " , O CORTE TERMINA QUANDO O VÍDEO TERMINA, NESSE CASO SE INICIO FOR OMITIDO, SERÁ CONSIDERADO 00:00:00 BAIXANDO O ARQUIVO COMPLETO\n\n" \
+    \
+    "O VÍDEO OU MÚSICA NÃO PRECISA ESTAR EM EXECUÇÃO.\n\n" \
+    \
+    "$foreground$magenta$bold" "EXEMPLOS DE USO : " "$reset\n\n" \
+    \
+    "$foreground$green$bold" "down_cut_url " "$foreground$blue$bold" "<URL> <TÍTULO> 0030 0214 0550 1000" "$reset\n\n" \
+    \
+    "BAIXA 2 CORTES, O PRIMEIRO INICIA EM 30 SEGUNDOS E TERMINA EM 2 MINUTOS E 14 SEGUNDOS, O SEGUNDO INICIA EM 5 MINUTOS E 40 E TERMINA EM 10 MINUTOS, ISSO RESULTARÁ NO VÍDEO FINAL " "$foreground$blue$bold" "<TÍTULO>" "$reset" " COM OS 2 CORTES.\n\n" \
+    \
+    "$foreground$green$bold" "down_cut_url " "$foreground$blue$bold" "<URL> <TÍTULO> 0240 fim" "$reset\n\n" \
+    \
+    "BAIXA 1 CORTE, QUE INICIA EM 2 MINUTOS E 40 SEGUNDOS E TERMINA NO FINAL DO VÍDEO, ISSO RESULTARÁ NO VÍDEO FINAL " "$foreground$blue$bold" "<TÍTULO>" "$reset" " COM O TRECHO RECORTADO.\n\n" \
+    \
+    "$foreground$green$bold" "down_cut_url " "$foreground$blue$bold" "<URL> <TÍTULO> fim" "$reset\n\n" \
+    \
+    "BAIXA O ARQUIVO COMPLETO NO VÍDEO FINAL " "$foreground$blue$bold" "<TÍTULO>" "$reset\n\n" \
+    \
+    "$foreground$magenta$bold" "OBSERVAÇÕES :" "$reset\n\n" \
+    "PARA EVITAR DA FUNÇÃO SER CHAMADA 2 VEZES SEGUIDAS E EMBARALHAR OS ARQUIVOS TEMPORARIOS, A EXECUÇÃO DA SEGUNDA CHAMADA OU POSTERIOR, EXIBIRÁ A MENSAGEM :\n" \
+    "$foreground$red$bold" "##ARGUARDANDO O TERMINO DO PROCESSO ANTERIOR" "$reset\n" \
+    "ATÉ QUE OS ARQUIVOS SEJAM LIBERADOS.\n\n" \
+    \
+    "A ORDEM DOS PARAMETROS " "$foreground$blue$bold" "[URL] [TÍTULO]" "$reset" " NÃO INTERFERE NA EXECUÇÃO.\n\n" \
+    \
+    "JÁ " "$foreground$blue$bold" "[INICIO] [FIM] [INICIO] [FIM]" "$reset" " PRECISAM SER NA SEQUENCIA INICIO E FIM, AINDA QUE OS TRECHOS FOREM MISTURADOS ENTRE SI, EX: " "$foreground$blue$bold" "0223 0300 0030 0045" "$reset" " FUNCIONA E O ARQUIVO FINAL SERÁ MESCLADO NESSA ORDEM.\n"
+
+    unset_colors
+}
+down_cut_url() {
+
+    # TRAP PARA TRATAR DOS ENCERRAMENTOS OU INTERRUPÇÕES DA FUNÇÃO
+    trap 'rm -rf /tmp/$title 2>/dev/null; rm /tmp/comand_down_cut_url_lock 2>/dev/null; unset title url inicio fim' EXIT #HUP INT
+
+    # ESPERA O ARQUIVO DE LOCK SER EXCLUÍDO
+    set_colors
+    while test -e /tmp/comand_down_cut_url_lock ; do echo -e "\n"$foreground$red$bold"##ARGUARDANDO O TERMINO DO PROCESSO ANTERIOR"$reset"\n" ; sleep 1 ; clear ; done
+    unset_colors
+
+    # GRAVA O ARQUIVO PARA EVITAR DE NOVAS CHAMADAS EMBARALHAR OS ARQUIVOS
+    printf "%s\n" "locked" > /tmp/comand_down_cut_url_lock
+
+    # VERIFICA SE FICOU O ARQUIVO DA ULTIMA SEÇÃO E O EXLUÍ, POR ENQUANTO MANTIDO PARA VERIFICAR O COMANDO
+    test -e /tmp/comand_down_cut_url && { rm /tmp/comand_down_cut_url ; }
+
+    # SALVA A PRIMEIRA PARTE DO COMANDO
+    printf '%s' "yt-dlp --continue --format 'bestvideo+bestaudio/best' --no-warnings " >> /tmp/comand_down_cut_url
+
+    # VARRE OS PARAMETROS PASSADOS PARA A FUNÇÃO
+    for arg in "$@"
+    do
+        case $arg in
+
+            # SE O PARAMETRO FOR "fim", BAIXA ATÉ O FIM DO VÍDEO
+            "fim" )
+                # SE INICIO FOR NULO, ATRIBUIRÁ O VALOR DE INICIO COMO 00:00
+                if test -z $inicio; then; inicio="00:00:00"; fi
+                fim="inf"
+                printf "%s" "--download-sections \"*$inicio-$fim\" " >> /tmp/comand_down_cut_url
+                unset inicio fim ;;
+
+            # VERIFICA SE É TEXTO, VALIDA COMO URL OU TITLE
+            [[:alpha:]]* )
+
+                case "$arg" in
+                    "http://"* | "https://"* ) url="$arg" ;;
+                    * ) title="$arg" ;;
+                esac ;;
+
+            # VERIFICA SE É UM VALOR NUMERICO NO PADRAO 0000, O CONVERTERÁ EM 00:00:00
+            # SE PRECISAR MEXER COM VÍDEOS QUE TENHA INTERVALO MAIOR QUE 60 MINUTOS, PRECISA ALTERAR
+            [[:digit:]][[:digit:]][[:digit:]][[:digit:]] )
+                # SE INICIO FOR NULO, ATRIBUIRÁ O VALOR AO INICIO, SE NÃO AO FIM DO INTERVALO
+                if test -z $inicio
+                then
+                    inicio="00:""${arg%??}"":""${arg#??}"
+                else
+                    fim="00:""${arg%??}"":""${arg#??}"
+                    printf "%s" "--download-sections \"*$inicio-$fim\" " >> /tmp/comand_down_cut_url
+                    unset inicio fim
+                fi ;;
+        esac
+    done
+
+    # VERIFICA SE O TÍTULO É NULO, SE FOR BUSCA COM YT-DLP, CASO NÃO CONSIGA DEFINE O TÍTULO COMO "INDEFINIDO[RANDOM]"
+    # POIS ESSE TÍTULO SERÁ USADO PARA CRIAR O DIRETÓRIO ONDE OS ARQUIVOS DE CORTE SERÃO BAIXADOS E POSTERIORMENTE EXCLUÍDOS
+    if test -z "$title" ; then ; title="$(yt-dlp --no-warnings --get-title "$url")" ; fi
+    #     od -An -N2 -i /dev/urandom | awk '{print ($1 % 100) + 1}' GERA UM NÚMERO ALEATÓRIO DE 1 A 100
+    if test -z "$title" ; then ; title="INDEFINIDO$(od -An -N2 -i /dev/urandom | awk '{print ($1 % 100) + 1}')" ; fi
+
+    # VERIFICA SE A URL É NULA, SE FOR ABORTA A EXECUÇÃO
+    if test -z "$url" ; then ; return 1 ; fi
+
+    # IMPRIME O RESTO DO COMANDO NO ARQUIVO COMANDO
+    printf '%s\n' "--output \"$title - %(autonumber)s Corte.%(ext)s\" \"$url\"" >> /tmp/comand_down_cut_url
+
+    # CRIA O DIRETÓRIO TEMPORÁRIO E ENTRA NELE PARA BAIXAR OS CORTES.
+    if test ! -d /tmp/$title; then; mkdir /tmp/$title; fi
+    cd /tmp/$title
+
+    # EXECUTA O COMANDO PARA BAIXAR OS TRECHOS
+    ${SHELL} -c "$(head /tmp/comand_down_cut_url)"
+
+    # SE FOI PASSADO APENAS 4 PARAMETROS OU MENOS, QUE CORRESPONDE A 1 CORTE APENAS, RETORNA AO DIRETÓRIO DE ORIGEM
+    # SALVA O ARQUIVO DO CORTE COMO O TITLE ORIGINAL FINAL E ENCERRA A FUNÇÃO LIMPANDO ARQUIVOS E VARIÁVEIS
+    if test $# -le 4
+    then
+        cd -
+        mv -v /tmp/$title/$title* $title
+        return 0
+    fi
+
+    # LIBERA ARQUIVO DE COMANDO PARA NOVA EXECUÇÃO QUE AGUARDA, ISSO JÁ LIBERA O YT-DLP PARA NOVOS DOWNLOADS
+    # NÃO PRECISA ESPERAR O FFMPEG UNIR OS CORTES.
+    rm /tmp/comand_down_cut_url_lock
+
+    # SE FOR MAIS DE UM CORTE, LISTA TODOS OS ARQUIVOS COM CORTE NA DESCRIÇÃO NO ARQUIVO prelista
+    ls *Corte* --escape > prelista.txt
+
+    # PREPARA A LISTA RETIRANDO AS ASPAS SIMPLES DO MEIO DO NOME DOS ARQUIVOS E ADICIONANDO ASPAS SIMPLES ENVOLTA DO TÍTULO, NECESSÁRIO PELO FFMPEG
+    while read line
+    do
+        mv "$line" "${line//\'/}"
+        echo file \'${line//\'/}\' >> lista.txt
+    done < prelista.txt
+
+    # EXECUTA COMANDO PARA CONCATENAR OS CORTES A PARTIR DA LISTA GERADA ANTERIORMENTE, E MOVE O ARQUIVO FINAL
+    # PARA O DIRETÓRIO DE ORIGEM
+    ffmpeg -f concat -safe 0 -i lista.txt -c copy $title.mp4
+    cd -
+    mv -v /tmp/$title/$title.mp4 $title &&
+}
+
+#BAIXA O VÍDEO EM EXECUÇÃO NO MOMENTO COM O MESMO TÍTULO
+down_current_vid_mpv_help() {
+    set_colors
+    printf "%b" "\n$foreground$green$bold" "BAIXA O VÍDEO EM EXECUÇÃO NO SOCK PADRÃO COM O MESMO TÍTULO EM EXECUÇÃO E NO DIRETÓRIO LOCAL\nÉ SÓ CHAMAR A FUNÇÃO" "$reset\n\n"
+    unset_colors
+}
+down_current_vid_mpv() {
+
+    url="$(p filename)"
+
+    title="$(p title)"
+
+    yt-dlp --format "bestvideo+bestaudio/best" --continue --output "$title" $url
+}
+
+##BAIXAR UMA PLAYLIST .M3U8
+down_playlist_m3u8_help() {
+    set_colors
+    printf "%b" "$foreground$green$bold" "\nBAIXAR UMA PLAYLIST .M3U8, BASTA SELECIONAR O ARQUIVO :\n" "$reset\n"
+    unset_colors
+}
+down_playlist_m3u8() {
+    input="$(kdialog --getopenfilename --separate-output --title "ENTRE COM A PLAYLIST")"
+
+    while read line
+    do
+        case "$line" in
+            "#EXTINF: ' ',  "* | '#EXTINF: " ",  '* ) title="${line#*, }" ; continue ;;
+            "#EXTM3U") continue ;;
+            "https://"* ) url="$line" ;;
+        esac
+
+        yt-dlp --format "bestvideo+bestaudio/best" --continue --output "$title" $url
+    done < $input
+}
+
+######################################### PLAYLIST #########################################
+#########################################    MPV   #########################################
+
+# Somente ZSH
+plgen.xc.xca() {
+    cd ~/Downloads
+#     echo "$(kdialog --getopenfilename --multiple --separate-output --title "ENTRE COM OS QRUIVOS HTML")"
+    ls *.html >/tmp/listinha
+    control=1
+    while read line; do
+        test $control -eq 1 && { plgen xc "$line"; } || { plgen xca "$line"; }
+        control=$((control + 1))
+    done </tmp/listinha
+}
+
+ordenar.playlist() {
+    clear
+    output="$(kdialog --getsavefilename --title "CRIE UM ARQUIVO PARA A PLAYLIST CORRIGIDA")"
+    input="$(kdialog --getopenfilename --multiple --separate-output --title "ENTRE COM A PLAYLIST")"
+
+    grep "#EXTINF" $input | sort >/tmp/base
+    echo "#EXTM3U" >$output
+    while read line; do
+        title="$line"
+        line_number="$(sed -n '/'${title#*,}'/{=;q;}' $input)"
+        line_number_url="$((line_number + 1))"
+        url=$(sed -n ''$line_number_url'p' $input) || { echo "$line_number_url $title erro..."; }
+        printf '%s\n%s\n' "$title" "$url" >>$output
+    done </tmp/base
+    rm /tmp/base
+}
+
+remover.dupl.playlist() {
+    clear
+    output="$(kdialog --getsavefilename --title "CRIE UM ARQUIVO PARA A PLAYLIST CORRIGIDA")"
+    input="$(kdialog --getopenfilename --multiple --separate-output --title "ENTRE COM A PLAYLIST")"
+
+    control=1
+    while read line
+    do
+        case "$line" in
+            "#EXTM3U" )
+                control=$(( control = 1 ))
+                echo "$line" > $output
+                continue ;;
+            "#EXTINF"* ) title="$line";;
+            "http"* ) url="$line" ;;
+        esac
+
+        if test $(( control % 2 )) -eq 0
+        then
+            true
+        else
+            if grep -q "$title" $output
+            then
+                true
+            else
+                printf '%s\n%s\n' "$title" "$url" >>$output
+            fi
+        fi
+        control=$(( control + 1 ))
+    done < $input
+}
+get_title_url_for_playlist() {
+    if test -z $output
+    then
+        output="$(kdialog --getsavefilename --title "CRIE OU ESCOLHA A PLAYLIST PARA SALVAR O NOVO TÍTULO")"
+    fi
+    url="$(p filename)"
+    title="$(p title)"
+    if test -e $output
+    then
+        printf '%s\n%s\n' "#EXTINF: ' ', $title" "$url" >> $output
+    else
+        printf '%s\n' "#EXTM3U" > $output
+        printf '%s\n%s\n' "#EXTINF: ' ', $title" "$url" >> $output
+    fi
+}
+gen.gdrive.pl.filter.m3u8() {
+
+    #     fileOrig="$(kdialog --getopenfilename --multiple --separate-output --title "ENTRE COM O ARQUIVOS DE URLS")"
+
+    fileOrig="/mnt/SSDBKP/Playlist/Gdrive AZ Base.m3u8"
+    grep -E "#EXTINF.*?$@.*?" "$fileOrig" >/tmp/plexpl.txt
+    #     grep '#EXTINF.*'$@'' "$fileOrig" >/tmp/plexpl.txt
+    echo "#EXTM3U"
+    while read line; do
+        lineTitle="$(grep -no "$line" "$fileOrig")"
+        lineTitle="${lineTitle%%:*}"
+        lineURL=$(($lineTitle + 1))
+        echo $line
+        sed ''$lineURL'!d' "$fileOrig"
+    done </tmp/plexpl.txt
+    rm /tmp/plexpl.txt
+}
+
+playlist.dir.time() {
+    [ -z "$@" ] && Dir=$(kdialog --getexistingdirectory --multiple) || Dir="$@"
+    echo "#EXTM3U"
+    while read line; do
+        echo "#EXTINF: ' ', $line"
+        echo "$Dir/$line"
+    done <<<"$(ls -p $Dir --sort=time | grep -v "/")"
+}
+
+playlist.dir.time.append() {
+    [ -z "$@" ] && Dir=$(kdialog --getexistingdirectory --multiple) || Dir="$@"
+    while read line; do
+        echo "#EXTINF: ' ', $line"
+        echo "$Dir/$line"
+    done <<<"$(ls $Dir --sort=time | grep -v "/")"
+}
+
+playlist.dir.name() {
+    [ -z "$@" ] && Dir=$(kdialog --getexistingdirectory --multiple) || Dir="$@"
+    echo "#EXTM3U"
+    while read line; do
+        echo "#EXTINF: ' ', $line"
+        echo "$Dir/$line"
+    done <<<"$(ls $Dir --sort=name | grep -v "/")"
+}
+
+playlist.dir.name.append() {
+    [ -z "$@" ] && Dir=$(kdialog --getexistingdirectory --multiple) || Dir="$@"
+    while read line; do
+        echo "#EXTINF: ' ', $line"
+        echo "$Dir/$line"
+    done <<<"$(ls $Dir --sort=name | grep -v "/")"
+}
